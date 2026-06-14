@@ -17,6 +17,23 @@ def _spec(name, desc, props, required):
         "parameters": {"type": "object", "properties": props, "required": required}}}
 
 
+# --- skill tools (Step 3): progressive disclosure. The registry is set per-session by the loop/gate ---
+_SKILL_REG = None
+
+
+def set_skill_registry(reg):
+    global _SKILL_REG
+    _SKILL_REG = reg
+
+
+def _load_skill(name):
+    return _SKILL_REG.load_body(name) if _SKILL_REG else "ERROR: no skill registry set"
+
+
+def _run_skill_script(name, script, args=None):
+    return _SKILL_REG.run_script(name, script, args) if _SKILL_REG else "ERROR: no skill registry set"
+
+
 # name -> (callable, OpenAI tool spec). The substance kept from D2M; the ceremony (MCP/ADK) dropped.
 TOOLS = {
     "get_material": (get_material, _spec(
@@ -44,6 +61,17 @@ TOOLS = {
     "find_field": (find_field, _spec(
         "find_field", "Resolve a user's term to the exact OData field name from live $metadata.",
         {"term": {"type": "string"}}, ["term"])),
+
+    "load_skill": (_load_skill, _spec(
+        "load_skill", "Load a skill's full instructions (its SKILL.md body) ONLY when that skill applies "
+        "(see the AVAILABLE SKILLS index in the system prompt). The body is not in context until you call this.",
+        {"name": {"type": "string"}}, ["name"])),
+
+    "run_skill_script": (_run_skill_script, _spec(
+        "run_skill_script", "Execute a skill's script and return ONLY its output (run, don't read -- the "
+        "script source never enters context).",
+        {"name": {"type": "string"}, "script": {"type": "string"},
+         "args": {"type": "array", "items": {"type": "string"}}}, ["name", "script"])),
 }
 
 TOOL_SPECS = [spec for _, spec in TOOLS.values()]
