@@ -48,10 +48,11 @@ def run_agent(system_instruction, user_input, history=None, tools=True, max_step
     return "(max steps reached without a final answer)", messages
 
 
-def run_turn(memory, user_input, image=None, mime="image/png", tools=True, max_steps=8, verbose=True):
+def run_turn(memory, user_input, image=None, mime="image/png", tools=True, max_steps=8, verbose=True,
+             steps=None):
     """A MEMORY-AWARE turn (Step 2): add the user message (blobs evicted to disk), compact on the token
     budget, then run the loop against the COMPACTED context. Returns the final text; the transcript
-    lives in `memory` (working + summary + archive)."""
+    lives in `memory`. If `steps` is a list, tool_call/tool_result records are appended for the UI."""
     memory.add_user(user_input, image=image, mime=mime)
     memory.maybe_compact()                          # token-budget compaction BEFORE the model sees it
     specs = TOOL_SPECS if tools else None
@@ -74,5 +75,10 @@ def run_turn(memory, user_input, image=None, mime="image/png", tools=True, max_s
                 args = {}
             if verbose:
                 print(f"   -> {name}({json.dumps(args)[:120]})")
-            memory.add_tool(tc.id, dispatch(name, args))
+            if steps is not None:
+                steps.append({"author": "agent", "kind": "tool_call", "tool": name, "args": args})
+            result = dispatch(name, args)
+            memory.add_tool(tc.id, result)
+            if steps is not None:
+                steps.append({"author": "agent", "kind": "tool_result", "tool": name, "result": str(result)[:1500]})
     return "(max steps reached)"

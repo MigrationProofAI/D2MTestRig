@@ -1,0 +1,169 @@
+"""web.py -- reuse the PARENT D2M React UI on the clean-room rig, via a THIN FastAPI bridge (NO ADK).
+It serves the existing static_v2 build and speaks D2M's WebSocket protocol to our hand-rolled loop, so
+the familiar chat + agent-activity panels work unchanged.
+
+Honest scope: the rig has no genesis/boardroom/router/cards, so the Structured-Data / Tour / Demo
+panels are sparse. The three capabilities surface where they belong:
+  * chat answer + agent-activity trace (tool calls);
+  * the "Learning" line carries the lessons-injected marker AND the memory + skills meters;
+  * reading a material renders a Material card in the Data panel.
+
+    uv run python web.py     ->     http://localhost:8000
+"""
+import os
+import json
+import base64
+import asyncio
+from pathlib import Path
+
+from dotenv import load_dotenv
+load_dotenv()
+
+from fastapi import FastAPI, WebSocket
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+
+from session import Session
+from memory import TieredMemory, ntok
+from skills import SkillRegistry
+from tools import set_skill_registry
+from agent import run_turn
+import learn
+
+HERE = Path(__file__).parent
+STATIC = HERE / "static_v2"
+BASE_SYSTEM = ("You are a SAP master-data assistant in a clean-room rig. Use your tools and skills. "
+               "When a task matches a skill, call load_skill(name) first. Apply any injected LESSONS.")
+
+app = FastAPI()
+_REG = SkillRegistry()
+set_skill_registry(_REG)
+_SESSIONS = {}                                       # sid -> {mem, prev_intent, last_answer}
+
+
+def _classify(text):
+    t = (text or "").lower()
+    return ("create_change" if any(w in t for w in
+            ("create", "material", "bom", "component", "plant", "extend", "routing", "pir")) else "assist")
+
+
+def _state(sid):
+    st = _SESSIONS.get(sid)
+    if st is None:
+        sess = Session(sid)
+        mem = TieredMemory(sess, system=BASE_SYSTEM,
+                           budget=int(os.getenv("RIG_BUDGET", "4000")), min_working=6)
+        st = {"mem": mem, "prev_intent": "assist", "last_answer": ""}
+        _SESSIONS[sid] = st
+    return st
+
+
+def _cards(steps):
+    """Render get_material results as Material cards the React Data panel understands."""
+    out = []
+    for s in steps:
+        if s.get("kind") == "tool_result" and s.get("tool") == "get_material":
+            try:
+                d = json.loads(s["result"])
+                if isinstance(d, dict) and d.get("d"):
+                    out.append({"tool": "get_material", "payload": {"d": d["d"]}})
+            except Exception:
+                pass
+    return out
+
+
+# ---- serve the built React app ----
+@app.get("/")
+def index():
+    return FileResponse(STATIC / "index.html")
+
+
+app.mount("/assets", StaticFiles(directory=str(STATIC / "assets")), name="assets")
+
+
+# ---- stub the /api endpoints the React app pings on load (so panels don't error) ----
+@app.get("/api/sessions")
+def _sessions():
+    return []
+
+
+@app.get("/api/sessions/{sid}/events")
+def _events(sid):
+    return []
+
+
+@app.get("/api/sessions/{sid}/trace")
+def _trace(sid):
+    return []
+
+
+@app.get("/api/kg")
+def _kg():
+    return {"nodes": [], "edges": []}
+
+
+@app.post("/api/explain")
+async def _explain(payload: dict = None):
+    return {"text": "(rig) explanations aren't wired -- this is the clean-room test rig."}
+
+
+@app.post("/api/explain_app")
+async def _explain_app(payload: dict = None):
+    return {"sections": []}
+
+
+@app.post("/api/tts")
+async def _tts(payload: dict = None):
+    return JSONResponse({"error": "tts not in rig"}, status_code=404)
+
+
+# ---- the chat: D2M's WS protocol, our hand-rolled loop behind it ----
+@app.websocket("/ws/{sid}")
+async def ws(websocket: WebSocket, sid: str):
+    await websocket.accept()
+    st = _state(sid)
+    while True:
+        try:
+            raw = await websocket.receive_text()
+        except Exception:
+            break
+        try:
+            env = json.loads(raw)
+        except Exception:
+            env = {"text": raw}
+        text = (env.get("text") or "").strip()
+        img = None
+        data = (env.get("image") or {}).get("data")
+        if data:
+            if "," in data and data.strip().startswith("data:"):
+                data = data.split(",", 1)[1]
+            try:
+                img = base64.b64decode(data)
+            except Exception:
+                img = None
+        if not text and not img:
+            continue
+
+        await websocket.send_text(json.dumps({"type": "status", "text": "working…"}))
+        mem = st["mem"]
+        intent = _classify(text)
+        learn.capture_correction(st["prev_intent"], text, st["last_answer"])          # capture
+        mem.system, injected, lessons = learn.recall_and_inject(                       # recall + inject
+            intent, text, BASE_SYSTEM + "\n\n" + _REG.index())
+        steps = []
+        answer = await asyncio.to_thread(run_turn, mem, text, img, "image/png", True, 8, False, steps)
+        st["last_answer"], st["prev_intent"] = answer, intent
+
+        learn_line = (f"{len(lessons)} lesson(s) injected" + (" · marker OK" if injected else "")
+                      + f" · [mem] {mem.meter()}"
+                      + f" · [skills] idx {ntok(_REG.index())}t, {len(_REG.loaded)}/{len(_REG.skills)} bodies")
+        await websocket.send_text(json.dumps({
+            "type": "turn", "intent": intent, "answer": answer,
+            "trace": steps, "data": _cards(steps), "gate": None,
+            "learning": {"line": learn_line, "injected": len(lessons), "avoided": 0, "repeated": 0}}))
+
+
+if __name__ == "__main__":
+    import uvicorn
+    print("D2M Test Rig UI  ->  http://localhost:8000")
+    uvicorn.run(app, host="0.0.0.0", port=8000)
