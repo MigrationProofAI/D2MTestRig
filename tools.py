@@ -9,6 +9,8 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "mcp_server"))
 from sap import (get_material, create_material, build_material_payload,   # noqa: E402
                  list_allowed_values, find_field)
+from genesis import run_genesis            # noqa: E402  -- the Design2Make orchestration (parent->components->PIR/cost->BOM->routing)
+from serper import google_search           # noqa: E402  -- web search for prices / specs
 
 
 def _spec(name, desc, props, required):
@@ -61,6 +63,19 @@ TOOLS = {
     "find_field": (find_field, _spec(
         "find_field", "Resolve a user's term to the exact OData field name from live $metadata.",
         {"term": {"type": "string"}}, ["term"])),
+
+    "run_genesis": (run_genesis, _spec(
+        "run_genesis", "Design2Make: create a whole assembly's master data from a spec (parent FERT -> "
+        "components -> PIR/cost for bought -> BOM -> routing -> production version). confirm=false "
+        "PREVIEWS the plan (no writes); confirm=true COMMITS. Build the spec from the image; do NOT "
+        "call the individual create tools -- run_genesis owns the whole write chain.",
+        {"spec": {"type": "object", "description": "{parent:{description,type}, components:[{name,description,"
+                  "type(HAWA/HALB/FERT),role(bought/made),vendor,price,quantity}], routing?:[{operation,text,work_center}]}"},
+         "confirm": {"type": "boolean"}}, ["spec"])),
+
+    "google_search": (google_search, _spec(
+        "google_search", "Web search for prices, specs, weights, dimensions (e.g. 'ASUS ROG 16GB DDR5 price').",
+        {"query": {"type": "string"}}, ["query"])),
 
     "load_skill": (_load_skill, _spec(
         "load_skill", "Load a skill's full instructions (its SKILL.md body) ONLY when that skill applies "

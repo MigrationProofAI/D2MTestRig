@@ -28,6 +28,7 @@ from memory import TieredMemory, ntok
 from skills import SkillRegistry
 from tools import set_skill_registry
 from agent import run_turn
+from genesis_mode import GENESIS_PERSONA, is_genesis
 import learn
 
 HERE = Path(__file__).parent
@@ -59,14 +60,22 @@ def _state(sid):
 
 
 def _cards(steps):
-    """Render get_material results as Material cards the React Data panel understands."""
+    """Render tool results the React Data panel understands: get_material -> Material card,
+    run_genesis -> Genesis card (the @@DATA@@ block)."""
     out = []
     for s in steps:
-        if s.get("kind") == "tool_result" and s.get("tool") == "get_material":
+        if s.get("kind") != "tool_result":
+            continue
+        if s.get("tool") == "get_material":
             try:
                 d = json.loads(s["result"])
                 if isinstance(d, dict) and d.get("d"):
                     out.append({"tool": "get_material", "payload": {"d": d["d"]}})
+            except Exception:
+                pass
+        elif s.get("tool") == "run_genesis" and "@@DATA@@" in (s.get("result") or ""):
+            try:
+                out.append({"tool": "run_genesis", "payload": json.loads(s["result"].split("@@DATA@@", 1)[1])})
             except Exception:
                 pass
     return out
@@ -146,17 +155,24 @@ async def ws(websocket: WebSocket, sid: str):
 
         await websocket.send_text(json.dumps({"type": "status", "text": "working…"}))
         mem = st["mem"]
-        intent = _classify(text)
-        learn.capture_correction(st["prev_intent"], text, st["last_answer"])          # capture
-        mem.system, injected, lessons = learn.recall_and_inject(                       # recall + inject
-            intent, text, BASE_SYSTEM + "\n\n" + _REG.index())
         steps = []
-        answer = await asyncio.to_thread(run_turn, mem, text, img, "image/png", True, 8, False, steps)
+        if is_genesis(text, img is not None):
+            # DESIGN2MAKE: genesis persona + the vision model SEES the image (perceive) -> run_genesis
+            intent = "genesis"
+            mem.system = GENESIS_PERSONA
+            injected, lessons = False, []
+            answer = await asyncio.to_thread(run_turn, mem, text, img, "image/png", True, 16, False, steps, True)
+            learn_line = "GENESIS mode: vision -> spec -> run_genesis (preview, then confirm to write)"
+        else:
+            intent = _classify(text)
+            learn.capture_correction(st["prev_intent"], text, st["last_answer"])        # capture
+            mem.system, injected, lessons = learn.recall_and_inject(                     # recall + inject
+                intent, text, BASE_SYSTEM + "\n\n" + _REG.index())
+            answer = await asyncio.to_thread(run_turn, mem, text, img, "image/png", True, 8, False, steps)
+            learn_line = (f"{len(lessons)} lesson(s) injected" + (" · marker OK" if injected else "")
+                          + f" · [mem] {mem.meter()}"
+                          + f" · [skills] idx {ntok(_REG.index())}t, {len(_REG.loaded)}/{len(_REG.skills)} bodies")
         st["last_answer"], st["prev_intent"] = answer, intent
-
-        learn_line = (f"{len(lessons)} lesson(s) injected" + (" · marker OK" if injected else "")
-                      + f" · [mem] {mem.meter()}"
-                      + f" · [skills] idx {ntok(_REG.index())}t, {len(_REG.loaded)}/{len(_REG.skills)} bodies")
         await websocket.send_text(json.dumps({
             "type": "turn", "intent": intent, "answer": answer,
             "trace": steps, "data": _cards(steps), "gate": None,
