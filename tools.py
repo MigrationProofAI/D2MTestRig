@@ -7,8 +7,8 @@ import os
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "mcp_server"))
-from sap import (get_material, create_material, update_material, build_material_payload,   # noqa: E402
-                 list_allowed_values, find_field)
+from sap import (get_material, search_materials, create_material, update_material,   # noqa: E402
+                 build_material_payload, list_allowed_values, find_field)
 from genesis import run_genesis            # noqa: E402  -- the Design2Make orchestration (parent->components->PIR/cost->BOM->routing)
 from make import (get_bom, add_bom_component, remove_bom_component, create_bom)  # noqa: E402  -- post-genesis BOM edits
 from serper import google_search           # noqa: E402  -- web search for prices / specs
@@ -56,6 +56,14 @@ TOOLS = {
         "create_material", "Create a material in SAP. confirm=false PREVIEWS (no write); confirm=true COMMITS.",
         {"fields": {"type": "object", "description": "the deep-insert fields, e.g. from build_material_payload"},
          "confirm": {"type": "boolean"}}, ["fields"])),
+
+    "search_materials": (search_materials, _spec(
+        "search_materials", "Find a material's NUMBER (and details) by attributes — use description= for a "
+        "name like 'ASUS ROG Gaming Laptop', product= for a code-like number. The smart entry point for "
+        "resolving a name to its material number before a BOM/update.",
+        {"product": {"type": "string", "description": "material number, full or partial (code-like)"},
+         "description": {"type": "string", "description": "free-text in the material description"},
+         "product_type": {"type": "string"}, "plant": {"type": "string"}, "top": {"type": "integer"}}, [])),
 
     "update_material": (update_material, _spec(
         "update_material", "Change fields on an EXISTING material (PATCH). Use THIS — not create_material — "

@@ -389,6 +389,19 @@ def _build_bom_items(bom_no: str, material: str, plant: str, components: list[di
     return rows
 
 
+def _require_matnr(material: str) -> str | None:
+    """A BOM is keyed by the material NUMBER, not its name. Models sometimes pass the description
+    (e.g. "ASUS ROG Gaming Laptop"), which SAP rejects as "material number is longer than the length
+    set". Catch that here and steer the model to resolve the number first. Returns an error string to
+    return-early, or None if the key looks like a real material number."""
+    m = (material or "").strip()
+    if " " in m or len(m) > 18:
+        return (f"ERROR: '{material}' looks like a material NAME, not a material NUMBER. A BOM is keyed "
+                f"by the number (e.g. 11330). Call search_materials(description='{m}') to get the number, "
+                "then retry with that number as `material`.")
+    return None
+
+
 @mcp.tool()
 def create_bom(material: str, plant: str, components: list[dict],
                bom_usage: str = "1", alternative: str = "1",
@@ -415,6 +428,9 @@ def create_bom(material: str, plant: str, components: list[dict],
     """
     if not components:
         return "create_bom needs at least one component."
+    bad = _require_matnr(material)
+    if bad:
+        return bad
     header = _build_bom_header(material, plant, bom_usage=bom_usage, alternative=alternative,
                                base_qty=base_quantity, base_unit=base_unit)
     comp_list = [{"component": c.get("component"), "quantity": c.get("quantity", 1)} for c in components]
@@ -526,6 +542,9 @@ def add_bom_component(material: str, plant: str, component: str, alternative: st
         quantity / unit / item_category: item details (defaults 1 / EA / L).
         confirm: must be true to actually write.
     """
+    bad = _require_matnr(material)
+    if bad:
+        return bad
     component = str(component).lstrip("0") or "0"
     bom = _get_bom(material, plant, alternative)
     if not bom:
@@ -562,6 +581,9 @@ def remove_bom_component(material: str, plant: str, component: str, alternative:
         alternative: BOM alternative/variant (default "1").
         confirm: must be true to actually delete.
     """
+    bad = _require_matnr(material)
+    if bad:
+        return bad
     component = str(component).lstrip("0") or "0"
     bom = _get_bom(material, plant, alternative)
     if not bom:
