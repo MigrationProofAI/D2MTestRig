@@ -23,7 +23,7 @@ from fastapi import FastAPI, WebSocket
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from session import Session
+from session import Session, SESSIONS_DIR
 from memory import TieredMemory, ntok
 from skills import SkillRegistry
 from tools import set_skill_registry
@@ -55,6 +55,15 @@ def _state(sid):
         sess = Session(sid)
         mem = TieredMemory(sess, system=BASE_SYSTEM,
                            budget=int(os.getenv("RIG_BUDGET", "4000")), min_working=6)
+        # REHYDRATE the working set from disk so a reopened session is actually remembered (not just
+        # re-displayed). The image bytes stay on disk; only a marker rides in context.
+        for t in sess.reload_turns():
+            if t["role"] == "user":
+                mem.working.append({"role": "user",
+                                    "content": (t["text"] or "") + (" [image attached]" if t.get("image") else "")})
+            elif t["role"] == "assistant" and t.get("text"):
+                mem.working.append({"role": "assistant", "content": t["text"]})
+        mem.maybe_compact()                          # if the reloaded history is large, compact it now
         st = {"mem": mem, "prev_intent": "assist", "last_answer": ""}
         _SESSIONS[sid] = st
     return st
@@ -94,12 +103,22 @@ app.mount("/assets", StaticFiles(directory=str(STATIC / "assets")), name="assets
 # ---- stub the /api endpoints the React app pings on load (so panels don't error) ----
 @app.get("/api/sessions")
 def _sessions():
-    return []
+    """List persisted rig sessions (newest first) for the Sessions browser."""
+    out = []
+    if SESSIONS_DIR.exists():
+        dirs = [d for d in SESSIONS_DIR.iterdir() if d.is_dir() and (d / "trace.jsonl").exists()]
+        for d in sorted(dirs, key=lambda p: p.stat().st_mtime, reverse=True):
+            turns = Session(d.name).reload_turns()
+            title = next((t["text"][:70] for t in turns if t["role"] == "user" and t.get("text")), "(session)")
+            out.append({"id": d.name, "title": title, "turns": sum(1 for t in turns if t["role"] == "user")})
+    return out
 
 
 @app.get("/api/sessions/{sid}/events")
 def _events(sid):
-    return []
+    """Reload a session's chat from disk -> the UI re-renders it on restart / switch."""
+    return [{"role": t["role"], "text": t["text"], "image": True if t.get("image") else None}
+            for t in Session(sid).reload_turns()]
 
 
 @app.get("/api/sessions/{sid}/trace")
