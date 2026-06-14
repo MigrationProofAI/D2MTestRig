@@ -60,3 +60,26 @@ class Session:
     def archived_count(self) -> int:
         p = self.archive / "evicted.jsonl"
         return sum(1 for _ in p.open(encoding="utf-8")) if p.exists() else 0
+
+    def reload_turns(self) -> list:
+        """Rebuild the conversation from trace.jsonl for DISPLAY (a fresh process does exactly this).
+        Text turns come back verbatim; a turn that carried a blob comes back as a lightweight
+        'image attached' MARKER + the asset path -- the bytes stay on disk, never re-embedded."""
+        turns = []
+        if not self.trace_file.exists():
+            return turns
+        for line in self.trace_file.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                r = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            turn = {"role": r.get("role"), "text": r.get("text", "") or ""}
+            ref = r.get("image_ref")
+            if ref:
+                turn["image"] = {"ref": ref, "on_disk": self.asset_exists(ref),
+                                 "marker": f"[image attached: {ref}]"}
+            turns.append(turn)
+        return turns
