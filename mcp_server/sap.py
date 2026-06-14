@@ -1212,6 +1212,18 @@ def _load_code_book() -> dict:
     return _CODE_BOOK
 
 
+_FIELD_ALIASES = {
+    # human labels the model uses -> the exact OData field; without this the agent reports
+    # "codebook not available" when it passes 'material type'/'base unit'/'product group'.
+    "material type": "ProductType", "materialtype": "ProductType", "type": "ProductType",
+    "base unit": "BaseUnit", "baseunit": "BaseUnit", "unit": "BaseUnit", "uom": "BaseUnit",
+    "unit of measure": "BaseUnit",
+    "product group": "ProductGroup", "material group": "ProductGroup", "group": "ProductGroup",
+    "industry": "IndustrySector", "industry sector": "IndustrySector", "sector": "IndustrySector",
+    "status": "CrossPlantStatus", "cross plant status": "CrossPlantStatus", "material status": "CrossPlantStatus",
+}
+
+
 @mcp.tool()
 def list_allowed_values(field: str) -> str:
     """Allowed codes + texts for a coded material field, so you can map a user's
@@ -1231,6 +1243,7 @@ def list_allowed_values(field: str) -> str:
     if not book:
         return ("No code book found. Run codebook_extract.py once and place "
                 "code_book.json at the project root or in mcp_server/.")
+    field = _FIELD_ALIASES.get(field.strip().lower(), field)   # tolerate human labels
     by_odata = book.get("by_odata_field", {})
     by_db = book.get("by_db_field", {})
     key = next((k for k in by_odata if k.lower() == field.lower()), None)
