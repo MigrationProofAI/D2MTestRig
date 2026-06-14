@@ -46,3 +46,33 @@ def run_agent(system_instruction, user_input, history=None, tools=True, max_step
             messages.append({"role": "tool", "tool_call_id": tc.id, "content": str(result)[:8000]})
 
     return "(max steps reached without a final answer)", messages
+
+
+def run_turn(memory, user_input, image=None, mime="image/png", tools=True, max_steps=8, verbose=True):
+    """A MEMORY-AWARE turn (Step 2): add the user message (blobs evicted to disk), compact on the token
+    budget, then run the loop against the COMPACTED context. Returns the final text; the transcript
+    lives in `memory` (working + summary + archive)."""
+    memory.add_user(user_input, image=image, mime=mime)
+    memory.maybe_compact()                          # token-budget compaction BEFORE the model sees it
+    specs = TOOL_SPECS if tools else None
+    for _ in range(max_steps):
+        msg = model_complete(memory.context(), tools=specs)
+        assistant = {"role": "assistant", "content": msg.content or ""}
+        if msg.tool_calls:
+            assistant["tool_calls"] = [
+                {"id": tc.id, "type": "function",
+                 "function": {"name": tc.function.name, "arguments": tc.function.arguments}}
+                for tc in msg.tool_calls]
+        memory.add_assistant(assistant)
+        if not msg.tool_calls:
+            return msg.content or ""
+        for tc in msg.tool_calls:
+            name = tc.function.name
+            try:
+                args = json.loads(tc.function.arguments or "{}")
+            except json.JSONDecodeError:
+                args = {}
+            if verbose:
+                print(f"   -> {name}({json.dumps(args)[:120]})")
+            memory.add_tool(tc.id, dispatch(name, args))
+    return "(max steps reached)"

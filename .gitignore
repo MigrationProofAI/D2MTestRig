@@ -18,6 +18,10 @@ vector_store/
 __pycache__/
 *.pyc
 
+# rig runtime: session folders (trace/assets/summary/archive) + venv
+sessions/
+.venv/
+
 # learning loop (runtime data)
 lessons.jsonl
 promotions.jsonl
