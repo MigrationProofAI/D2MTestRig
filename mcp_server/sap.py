@@ -1032,6 +1032,17 @@ def create_material(fields: dict, confirm: bool = False) -> str:
                 TaxClassification...) with list_allowed_values first; decimals as strings.
         confirm: must be true to actually create.
     """
+    # Tolerate a model passing a stray top-level description: A_Product has NO 'description' property
+    # (it's ProductDescription inside to_Description), so SAP rejects it as "the property 'description'
+    # is invalid". Move it into to_Description so the create succeeds.
+    fields = dict(fields or {})
+    _desc = None
+    for _k in ("description", "Description", "ProductDescription"):
+        _v = fields.pop(_k, None)
+        if isinstance(_v, str) and _v and not _desc:
+            _desc = _v
+    if _desc and "to_Description" not in fields:
+        fields["to_Description"] = {"results": [{"Language": "EN", "ProductDescription": _desc[:40]}]}
     url = f"{_PRODUCT_SRV}/A_Product"
     if not confirm:
         return ("PREVIEW — nothing written. Confirm with the user, then call again "
