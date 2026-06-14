@@ -7,9 +7,10 @@ import os
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "mcp_server"))
-from sap import (get_material, create_material, build_material_payload,   # noqa: E402
+from sap import (get_material, create_material, update_material, build_material_payload,   # noqa: E402
                  list_allowed_values, find_field)
 from genesis import run_genesis            # noqa: E402  -- the Design2Make orchestration (parent->components->PIR/cost->BOM->routing)
+from make import (get_bom, add_bom_component, remove_bom_component, create_bom)  # noqa: E402  -- post-genesis BOM edits
 from serper import google_search           # noqa: E402  -- web search for prices / specs
 
 
@@ -56,6 +57,15 @@ TOOLS = {
         {"fields": {"type": "object", "description": "the deep-insert fields, e.g. from build_material_payload"},
          "confirm": {"type": "boolean"}}, ["fields"])),
 
+    "update_material": (update_material, _spec(
+        "update_material", "Change fields on an EXISTING material (PATCH). Use THIS — not create_material — "
+        "to set or correct a field (e.g. CountryOfOrigin, ProductGroup) on a material that already exists. "
+        "create_material is ONLY for brand-new materials; calling it on an existing one fails or duplicates. "
+        "confirm=false PREVIEWS (no write); confirm=true COMMITS.",
+        {"material_id": {"type": "string", "description": "the existing material number"},
+         "fields": {"type": "object", "description": "{ExactODataFieldName: new_value}, e.g. {\"CountryOfOrigin\":\"US\"}"},
+         "confirm": {"type": "boolean"}}, ["material_id", "fields"])),
+
     "list_allowed_values": (list_allowed_values, _spec(
         "list_allowed_values", "List the valid coded values for a field (the live codebook).",
         {"field": {"type": "string"}}, ["field"])),
@@ -72,6 +82,34 @@ TOOLS = {
         {"spec": {"type": "object", "description": "{parent:{description,type}, components:[{name,description,"
                   "type(HAWA/HALB/FERT),role(bought/made),vendor,price,quantity}], routing?:[{operation,text,work_center}]}"},
          "confirm": {"type": "boolean"}}, ["spec"])),
+
+    "get_bom": (get_bom, _spec(
+        "get_bom", "READ an existing Bill of Material — the parent's components and quantities.",
+        {"material": {"type": "string", "description": "the parent/assembly material"},
+         "plant": {"type": "string"}, "alternative": {"type": "string"}}, ["material"])),
+
+    "add_bom_component": (add_bom_component, _spec(
+        "add_bom_component", "Add ONE component to an EXISTING BOM alternative (finds the BOM, picks the "
+        "next free item number, POSTs the item). Use this to add a part to a parent's BOM. "
+        "confirm=false PREVIEWS; confirm=true COMMITS.",
+        {"material": {"type": "string", "description": "the parent material whose BOM to edit"},
+         "plant": {"type": "string"}, "component": {"type": "string", "description": "the component material to add"},
+         "alternative": {"type": "string"}, "quantity": {"type": "number"}, "unit": {"type": "string"},
+         "confirm": {"type": "boolean"}}, ["material", "plant", "component"])),
+
+    "remove_bom_component": (remove_bom_component, _spec(
+        "remove_bom_component", "Remove a component from an EXISTING BOM alternative by component number. "
+        "confirm=false PREVIEWS; confirm=true COMMITS.",
+        {"material": {"type": "string"}, "plant": {"type": "string"}, "component": {"type": "string"},
+         "alternative": {"type": "string"}, "confirm": {"type": "boolean"}}, ["material", "plant", "component"])),
+
+    "create_bom": (create_bom, _spec(
+        "create_bom", "Create a NEW Bill of Material (parent + its components). Use add_bom_component to "
+        "extend an existing BOM instead. confirm=false PREVIEWS; confirm=true COMMITS.",
+        {"material": {"type": "string"}, "plant": {"type": "string"},
+         "components": {"type": "array", "items": {"type": "object"},
+                        "description": "[{component, quantity, unit?, item_category?}]"},
+         "confirm": {"type": "boolean"}}, ["material", "plant", "components"])),
 
     "google_search": (google_search, _spec(
         "google_search", "Web search for prices, specs, weights, dimensions (e.g. 'ASUS ROG 16GB DDR5 price').",
