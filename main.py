@@ -41,7 +41,10 @@ def classify(text: str) -> str:
 
 def new_session():
     sess = Session("live-" + os.urandom(3).hex())
-    mem = TieredMemory(sess, system=BASE_SYSTEM, budget=4000, min_working=6)
+    # RIG_BUDGET lets you watch compaction fire interactively: e.g. set RIG_BUDGET=400 and chat a bit,
+    # the [memory] meter will show working drop while summary/archived grow.
+    budget = int(os.getenv("RIG_BUDGET", "4000"))
+    mem = TieredMemory(sess, system=BASE_SYSTEM, budget=budget, min_working=6)
     return sess, mem
 
 
