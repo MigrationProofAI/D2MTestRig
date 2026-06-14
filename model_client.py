@@ -16,7 +16,8 @@ def _oai() -> OpenAI:
 
 MODEL = os.getenv("OPENAI_MODEL", "gpt-4o-mini")          # the main loop (cheap, tool-calling)
 SUMMARY_MODEL = os.getenv("RIG_SUMMARY_MODEL", "gpt-4o")  # Step 2: a STRONGER model for summaries
-                                                          # (summary quality is the weak point)
+GENESIS_MODEL = os.getenv("RIG_GENESIS_MODEL", "gpt-4o")  # genesis is vision + multi-tool orchestration --
+                                                          # gpt-4o-mini asks instead of acting; needs gpt-4o
 
 
 def model_complete(messages, tools=None, model=None, temperature=0.2):

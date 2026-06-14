@@ -29,6 +29,7 @@ from skills import SkillRegistry
 from tools import set_skill_registry
 from agent import run_turn
 from genesis_mode import GENESIS_PERSONA, is_genesis
+from model_client import GENESIS_MODEL
 import learn
 
 HERE = Path(__file__).parent
@@ -157,12 +158,13 @@ async def ws(websocket: WebSocket, sid: str):
         mem = st["mem"]
         steps = []
         if is_genesis(text, img is not None):
-            # DESIGN2MAKE: genesis persona + the vision model SEES the image (perceive) -> run_genesis
+            # DESIGN2MAKE: genesis persona + the vision model SEES the image (perceive) -> run_genesis.
+            # Uses GENESIS_MODEL (gpt-4o) -- gpt-4o-mini asks instead of calling run_genesis.
             intent = "genesis"
             mem.system = GENESIS_PERSONA
             injected, lessons = False, []
-            answer = await asyncio.to_thread(run_turn, mem, text, img, "image/png", True, 16, False, steps, True)
-            learn_line = "GENESIS mode: vision -> spec -> run_genesis (preview, then confirm to write)"
+            answer = await asyncio.to_thread(run_turn, mem, text, img, "image/png", True, 20, True, steps, True, GENESIS_MODEL)
+            learn_line = "GENESIS mode (gpt-4o): vision -> spec -> run_genesis (preview, then confirm to write)"
         else:
             intent = _classify(text)
             learn.capture_correction(st["prev_intent"], text, st["last_answer"])        # capture

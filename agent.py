@@ -64,7 +64,7 @@ def run_agent(system_instruction, user_input, history=None, tools=True, max_step
 
 
 def run_turn(memory, user_input, image=None, mime="image/png", tools=True, max_steps=8, verbose=True,
-             steps=None, perceive=False):
+             steps=None, perceive=False, model=None):
     """A MEMORY-AWARE turn (Step 2): add the user message (blobs evicted to disk), compact on the token
     budget, then run the loop against the COMPACTED context. Returns the final text; the transcript
     lives in `memory`. If `steps` is a list, tool_call/tool_result records are appended for the UI.
@@ -74,11 +74,13 @@ def run_turn(memory, user_input, image=None, mime="image/png", tools=True, max_s
     memory.maybe_compact()                          # token-budget compaction BEFORE the model sees it
     specs = TOOL_SPECS if tools else None
     vision = image if (perceive and image) else None
-    for _ in range(max_steps):
+    for i in range(max_steps):
         msgs = memory.context()
-        if vision:
-            msgs = _vision_messages(msgs, vision, mime)   # perception: image in front of the model, not in working
-        msg = model_complete(msgs, tools=specs)
+        if vision and i == 0:
+            # perception: the image goes in front of the model ONCE (the first call), then it works
+            # from what it described -- never re-uploaded every step (that made the turn crawl).
+            msgs = _vision_messages(msgs, vision, mime)
+        msg = model_complete(msgs, tools=specs, model=model)
         assistant = {"role": "assistant", "content": msg.content or ""}
         if msg.tool_calls:
             assistant["tool_calls"] = [
