@@ -11,6 +11,7 @@ from sap import (get_material, search_materials, create_material, update_materia
                  build_material_payload, list_allowed_values, find_field)
 from genesis import run_genesis            # noqa: E402  -- the Design2Make orchestration (parent->components->PIR/cost->BOM->routing)
 from make import (get_bom, add_bom_component, remove_bom_component, create_bom)  # noqa: E402  -- post-genesis BOM edits
+from planning_client import create_demand, run_mrp   # noqa: E402  -- SSE bridge to the NWRFC planning server (:8001)
 from serper import google_search           # noqa: E402  -- web search for prices / specs
 
 
@@ -118,6 +119,26 @@ TOOLS = {
          "components": {"type": "array", "items": {"type": "object"},
                         "description": "[{component, quantity, unit?, item_category?}]"},
          "confirm": {"type": "boolean"}}, ["material", "plant", "components"])),
+
+    "create_demand": (create_demand, _spec(
+        "create_demand", "Create sales-order DEMAND for a finished good (each call adds a new order, so "
+        "demand accumulates). Runs on the remote NWRFC planning server. confirm=false PREVIEWS; "
+        "confirm=true COMMITS. If it returns an ERROR about reaching the server, the demand did NOT run — "
+        "say so; never claim success.",
+        {"material": {"type": "string", "description": "the finished-good material number"},
+         "plant": {"type": "string"}, "quantity": {"type": "string"},
+         "customer": {"type": "string", "description": "sold-to, default USCU_S03"},
+         "confirm": {"type": "boolean"}}, ["material"])),
+
+    "run_mrp": (run_mrp, _spec(
+        "run_mrp", "Run MRP for a material and return the planned cascade (planned orders + purchase reqs "
+        "per BOM level). multi_level=true plans the whole BOM (MD02); false = header only (MD03). Runs on "
+        "the remote NWRFC planning server. confirm=false PREVIEWS; confirm=true COMMITS. An ERROR about "
+        "reaching the server means MRP did NOT run — say so; never claim success.",
+        {"material": {"type": "string"}, "plant": {"type": "string"},
+         "multi_level": {"type": "boolean"},
+         "planning_mode": {"type": "string", "description": "'1'=adapt (normal), '3'=delete & recreate (demo)"},
+         "confirm": {"type": "boolean"}}, ["material"])),
 
     "google_search": (google_search, _spec(
         "google_search", "Web search for prices, specs, weights, dimensions (e.g. 'ASUS ROG 16GB DDR5 price').",
